@@ -1,0 +1,3 @@
+[submodule "GPU_gaussian_renderer/vendored/SDL"]
+	path = GPU_gaussian_renderer/vendored/SDL
+	url = https://github.com/libsdl-org/SDL.git

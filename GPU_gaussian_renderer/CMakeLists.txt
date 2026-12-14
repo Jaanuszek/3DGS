@@ -13,6 +13,9 @@ set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_ARCHITECTURES native)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIGURATION>")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIGURATION>")
+
 SET(HOST_LIB host_lib)
 SET(DEVICE_LIB device_lib)
 
@@ -30,6 +33,8 @@ add_compile_definitions(
   $<$<CONFIG:Debug>:DEBUG>
 )
 
+add_subdirectory(vendored/SDL EXCLUDE_FROM_ALL)
+
 add_library(${HOST_LIB})
 
 target_sources(${HOST_LIB}
@@ -45,6 +50,8 @@ target_sources(${HOST_LIB}
       include/defines.hpp
       include/renderer.hpp
 )
+
+# target_link_libraries(${HOST_LIB} PRIVATE SDL3::SDL3)
 
 target_compile_options(${HOST_LIB} PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-g;-O0>
@@ -71,8 +78,7 @@ target_sources(${DEVICE_LIB}
 )
 
 target_compile_options(${DEVICE_LIB} PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo;-G>
-    # $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>
+    $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo;-O3>
     $<$<COMPILE_LANGUAGE:CXX>:-g;-O0>
 )
 
@@ -99,7 +105,7 @@ add_executable(${PROJECT_NAME})
 # target_compile_options(${PROJECT_NAME} PRIVATE -G -g -O0)
 
 target_compile_options(${PROJECT_NAME} PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo;-G;-g>
+    $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo;-O3>
     # $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>
     $<$<COMPILE_LANGUAGE:CXX>:-g;-O0>
 )
@@ -114,4 +120,5 @@ target_link_libraries(${PROJECT_NAME}
     ${HOST_LIB}
     ${DEVICE_LIB}
     glm::glm
+    SDL3::SDL3
 )

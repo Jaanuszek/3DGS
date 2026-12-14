@@ -22,24 +22,34 @@
 #include "gaussian.cuh"
 
 #include "nvtx3/nvtx3.hpp"
+#include "vendored/SDL/include/SDL3/SDL_init.h"
+#include "vendored/SDL/include/SDL3/SDL_oldnames.h"
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 
 namespace
 {
     constexpr uint32_t MAX = 255;
 
-    constexpr uint32_t WIDTH = 800;
-    constexpr uint32_t HEIGHT = 600;
+    constexpr uint32_t WIDTH = 1900;
+    constexpr uint32_t HEIGHT = 1080;
 
-    constexpr uint32_t GAUSSIANS_COUNT = 10000;
+    constexpr uint32_t GAUSSIANS_COUNT = 1000000;
 
     constexpr float ASPECT_RATIO = static_cast<float>(WIDTH) / static_cast<float>(HEIGHT);
     constexpr float NEAR = 0.1f;
     constexpr float FAR = 100.0f;
-    constexpr float FOV = 90.0f;
+    constexpr float FOV = 60.0f;
 
-    const glm::vec3 cameraPos = glm::vec3(0.0f ,0.0f, 2.0f);
+    const glm::vec3 cameraPos = glm::vec3(0.0f ,0.0f, 5.0f);
     const glm::vec3 targetPos = glm::vec3(0.0f ,0.0f, 0.0f);
     const glm::vec3 GLOBAL_UP = glm::vec3(0.0f, 1.0f, 0.0f);
+
+    SDL_Window *window = nullptr;
+    SDL_Renderer *renderer = nullptr;
+    SDL_Texture *texture = nullptr;
+
 }
 
 using D_GS::pixel;
@@ -47,6 +57,38 @@ using D_GS::Gaussian;
 
 int main()
 {
+
+    bool done = false;
+    SDL_Init(SDL_INIT_VIDEO);
+
+    window = SDL_CreateWindow(
+        "siabadaba",
+        WIDTH,
+        HEIGHT,
+        0
+    );
+    if(window == nullptr)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Could not create window: %s\n", SDL_GetError());
+        return 1;
+    }
+
+    while(!done)
+    {
+        SDL_Event event;
+
+        while(SDL_PollEvent(&event))
+        {
+            if(event.type == SDL_EVENT_QUIT)
+            {
+                done = true;
+            }
+        }
+    }
+
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+
     H_GS::Renderer renderer;
 
     std::random_device rd;
@@ -151,7 +193,7 @@ int main()
     CUDA_CHECK(cudaMemset(d_depth, 0, gs_float_size));
     CUDA_CHECK(cudaMemset(d_tiles_touched, 0, gs_uint32_size));
 
-    int threads = std::min(256, static_cast<int>(gc));
+    int threads = std::min(128, static_cast<int>(gc));
 
     int blocks_preprocess = (gc + threads - 1) / threads;
 

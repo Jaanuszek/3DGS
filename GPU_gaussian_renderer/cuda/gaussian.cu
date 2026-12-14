@@ -109,6 +109,8 @@ namespace D_GS
         if(idx >= gc)
             return;
 
+        float local_depth = depth[idx];
+
         uint32_t off = (idx == 0) ? 0 : offsets[idx - 1];
         TileRange tiles_range = getRect(dist, cov2D[idx], mean_pix[idx]);
 
@@ -129,9 +131,9 @@ namespace D_GS
                 // in case of issues, go back here! <--------------------
 
                 // key |= *((uint33_t*)&depth[idx]); // pointer reintepret float -> uint32_t
-                key |= __float_as_uint(depth[idx]); // cuda intrinsic
-                keys_unsorted[off] = key;
-                values_unsorted[off] = idx;
+                key |= __float_as_uint(local_depth); // cuda intrinsic
+                keys_unsorted[off] = key; // uncoalesced
+                values_unsorted[off] = idx; // uncoalesced
                 off++;
             }
         }
