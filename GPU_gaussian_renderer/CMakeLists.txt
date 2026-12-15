@@ -49,12 +49,13 @@ target_sources(${HOST_LIB}
       # include/ppm.hpp
       include/defines.hpp
       include/renderer.hpp
+      include/cpu_helpers.hpp
 )
 
 # target_link_libraries(${HOST_LIB} PRIVATE SDL3::SDL3)
 
 target_compile_options(${HOST_LIB} PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-g;-O0>
+    $<$<COMPILE_LANGUAGE:CXX>:-g;-O3>
 )
 
 add_library(${DEVICE_LIB})
@@ -64,7 +65,8 @@ target_sources(${DEVICE_LIB}
     cuda/ppm_cuda.cu
     cuda/renderer_cuda.cu
     cuda/gaussian.cu
-    # cuda/helpers.cu
+    cuda/renderer_cuda.cu
+    cuda/helpers.cu
   PUBLIC
     FILE_SET HEADERS
     BASE_DIRS
@@ -75,11 +77,12 @@ target_sources(${DEVICE_LIB}
       cuda/helpers.cuh
       cuda/gaussian.cuh
       cuda/cuda_check.cuh
+      cuda/renderer_cuda.cuh
 )
 
 target_compile_options(${DEVICE_LIB} PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo;-O3>
-    $<$<COMPILE_LANGUAGE:CXX>:-g;-O0>
+    $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo;-O3;-G;-g>
+    $<$<COMPILE_LANGUAGE:CXX>:-g;-O3>
 )
 
 target_link_libraries(${DEVICE_LIB} PRIVATE
@@ -105,9 +108,9 @@ add_executable(${PROJECT_NAME})
 # target_compile_options(${PROJECT_NAME} PRIVATE -G -g -O0)
 
 target_compile_options(${PROJECT_NAME} PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo;-O3>
-    # $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>
-    $<$<COMPILE_LANGUAGE:CXX>:-g;-O0>
+    # $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo;-O3>
+    $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo;-G;-g>
+    $<$<COMPILE_LANGUAGE:CXX>:-g;-O3>
 )
 
 target_sources(${PROJECT_NAME}
