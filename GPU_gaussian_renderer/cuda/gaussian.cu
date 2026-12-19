@@ -48,7 +48,6 @@ namespace D_GS
 
         tiles_touched[idx] = 0;
 
-
         // 1.
         if(!in_frustum(gs.mean3d, viewMat, projMat))
             return;

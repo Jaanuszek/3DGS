@@ -43,6 +43,61 @@ namespace D_GS
         const glm::vec3 GLOBAL_UP = glm::vec3(0.0f, 1.0f, 0.0f);
     }
 
+    GaussianRenderer::GaussianRenderer()
+    {
+        h_image.resize(CONSTANT::PIXEL_COUNT);
+    }
+
+    void GaussianRenderer::Render()
+    {
+        if(gaussianSceneDirty)
+        {
+            auto h_gaussians = generateRandomGaussians();
+
+            this->gc = h_gaussians.size();
+
+            this->projMat = glm::perspective(
+                glm::radians(FOV),
+                ASPECT_RATIO,
+                NEAR,
+                FAR
+            );
+
+            // This is temp array, needed to compute covariance matrix, that will eventually
+            // ends in GaussianStatic structure
+            DevicePointer<Gaussians> temp_gaussians(this->gc);
+            temp_gaussians.upload(h_gaussians.data());
+        }
+    }
+
+    std::vector<Gaussian> GaussianRenderer::generateRandomGaussians()
+    {
+        std::random_device rd;
+        std::mt19937 gen(rd());
+
+        std::uniform_real_distribution<float> dist_x(-10.0f, 10.0f);
+        std::uniform_real_distribution<float> dist_y(-10.0f, 10.0f);
+        std::uniform_real_distribution<float> dist_z(-30.0f, -5.0f);
+        std::uniform_real_distribution<float> dist_color(0.0f, 1.0f);
+        std::uniform_real_distribution<float> dist_opacity(0.0f, 1.0f);
+
+        std::vector<Gaussian> h_gaussians;
+        h_gaussians.reserve(GAUSSIANS_COUNT);
+
+        for(uint32_t i = 0; i < GAUSSIANS_COUNT; i++)
+        {
+            h_gaussians.emplace_back(Gaussian{
+                    .rotation = make_float4(1.0f, 0.0f, 0.0f, 0.0f),
+                    .mean3d = make_float3(dist_x(gen), dist_y(gen), dist_z(gen)),
+                    .scale = make_float3(1.0f, 1.0f, 1.0f),
+                    .color = make_float3(dist_color(gen), dist_opacity(gen), dist_color(gen)),
+                    .opacity = dist_opacity(gen)
+                }
+            );
+        }
+        return h_gaussians;
+    }
+
     void renderPPM(std::shared_ptr<H_GS::Renderer> renderer)
     {
         std::random_device rd;

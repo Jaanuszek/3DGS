@@ -65,7 +65,6 @@ target_sources(${DEVICE_LIB}
     cuda/ppm_cuda.cu
     cuda/renderer_cuda.cu
     cuda/gaussian.cu
-    cuda/renderer_cuda.cu
     cuda/helpers.cu
   PUBLIC
     FILE_SET HEADERS
@@ -78,6 +77,7 @@ target_sources(${DEVICE_LIB}
       cuda/gaussian.cuh
       cuda/cuda_check.cuh
       cuda/renderer_cuda.cuh
+      cuda/device_pointer.cuh
 )
 
 target_compile_options(${DEVICE_LIB} PRIVATE

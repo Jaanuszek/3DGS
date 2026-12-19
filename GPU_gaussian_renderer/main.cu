@@ -73,8 +73,6 @@ int main()
         exit(1);
     }
 
-    r.w = 100;
-    r.h = 50;
     while(!done)
     {
         SDL_Event event;
