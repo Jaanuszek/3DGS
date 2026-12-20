@@ -2,6 +2,7 @@
 
 #include "defines.hpp"
 #include "helpers.cuh"
+#include "renderer_cuda.cuh"
 
 #include <glm/glm.hpp>
 #include <glm/ext/vector_float3.hpp>
@@ -59,6 +60,16 @@ namespace D_GS
         const float *projMat,
         const int gc);
 
+    __global__ void preprocess(
+        const float f_x, const float f_y,
+        const uint32_t H, const uint32_t W,
+        Gaussian* gaussians,
+        GaussianStatic *gaussianStatic,
+        GaussianProjected *gaussianProj,
+        const float *viewMat,
+        const float *projMat,
+        const int gc);
+
     __global__ void gaussToTile(
         const float dist,
         const float* depth,
@@ -90,6 +101,15 @@ namespace D_GS
     );
 
     __device__ void computeCov3D(const float3& scale, const float4& rotation, float* cov3D);
+
+    // column major
+    __device__ void computeCov3D_CM(
+        const float3& scale,
+        const float4& rotation,
+        float* cov3D,
+        size_t i, // gaussian idx
+        size_t N // gaussian count
+    );
 
     // returning float3 cov2D because I dont need to save it anywhere in memory
     // It will be recalculated every frame anyway

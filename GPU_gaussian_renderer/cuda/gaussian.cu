@@ -92,6 +92,98 @@ namespace D_GS
         tiles_touched[idx] = t_touched;
     }
 
+    __global__ void preprocess(
+        const float f_x, const float f_y,
+        const uint32_t H, const uint32_t W,
+        Gaussian* gaussians,
+        GaussianStatic *gaussianStatic,
+        GaussianProjected *gaussianProj,
+        const float *viewMat,
+        const float *projMat,
+        const int gc)
+    {
+        int idx = threadIdx.x + blockDim.x * blockIdx.x;
+
+        if(idx >= gc)
+            return;
+
+        // TODO change Gaussian structure to SoA
+        Gaussian gs = gaussians[idx];
+        GaussianStatic gs_static;
+        GaussianProjected gs_projected;
+
+        // 0. Multiply gaussian mean by proj and view matrix
+        // 1.Check if point is in frustum if not return early
+        // 2. compute 3D covariance
+        // 3. Compute Jacobian
+        // 4. Compute 2D covariance (in view space)
+        // 5. Compute inverse sigma (to be able to compute final gaussian density)
+        // 6. compute projected mean to pixel
+        // 6.5 change projected point from homogenous to cartesian cords
+        // 7. Store necessary data in global memory
+        // 7.1 invSigma (inv 2D covariance mat)
+        // 7.2 mean_pixel (as float2 -> x,y)
+        // 8. Compute and save number of tiles touched by this particular gaussian
+
+        // 0.
+        // glm::vec4 pointCam = *viewMat * glm::vec4(gs.mean3d, 1.0f);
+        // glm::vec4 pointProj = *projMat * pointCam;
+        float4 pointCam = transform_point4(viewMat, gs.mean3d);
+        float4 pointProj = transform_point4(projMat, pointCam);
+
+        // tiles_touched[idx] = 0;
+        uint32_t tiles_touched = 0;
+
+        // 1.
+        if(!in_frustum(gs.mean3d, viewMat, projMat))
+            return;
+
+        // 2.
+        // Swapping it from row-major to column-major memory layout
+        // to have coalesced memory access
+        // so instead of storing covariance like this:
+        // G1 [a] [b] [c] G2 [a][b][c]
+        // Now I will have
+        // G1 G2
+        // [a][a]
+        // [b][b]
+        // [c][c]
+        computeCov3D_CM(gs.scale, gs.rotation, gs_static.cov3D, idx, gs_static.count);
+
+        // 3, 4.
+        float3 cov2D = computeCov2D(
+            gs.mean3d, cov3D,
+            viewMat, f_x, f_y
+        );
+
+        // 5.
+        // it actually stores result in global memory
+        float3* cov_inv = inv_sigma + idx;
+        computeInvSigma(cov2D, *cov_inv);
+
+        // 6.5
+        // p_proj is in cartesian cords (3D not 4D)
+        float3 p_proj = hom2Cart(pointProj);
+
+        // 6.
+        float2 mean_pix = make_float2(
+            ndc2Pix(p_proj.x, W),
+            ndc2Pix_inv(p_proj.y, H)
+        );
+
+        // 8.
+        TileRange t_range = getRect(CONSTANT::AABB_DIST, cov2D, mean_pix);
+        uint32_t t_touched = (t_range.t_max.x - t_range.t_min.x) * (t_range.t_max.y - t_range.t_min.y);
+        if(t_touched == 0)
+            return; // return before saving anything to memory since this gaussian will be irrelevant
+
+        //7.
+        cov2Ds[idx] = cov2D;
+        depth[idx] = -pointCam.z; // it has to be positive value (due to float->uint32_t reinterpret)
+        pix_mean[idx] = mean_pix;
+        tiles_touched[idx] = t_touched;
+    }
+
     // gauss idx (value)  to tile_id + depth (key)
     __global__ void gaussToTile(
         const float dist,
@@ -337,6 +429,43 @@ namespace D_GS
         cov3D[5] = Sigma[2][2];
     }
 
+
+    __device__ void computeCov3D_CM(
+        const float3& scale,
+        const float4& rotation,
+        float* cov3D,
+        size_t i,
+        size_t N
+    )
+    {
+        glm::mat3 scale_m = glm::mat3(1.0f);
+        scale_m[0][0] = scale.x;
+        scale_m[1][1] = scale.y;
+        scale_m[2][2] = scale.z;
+
+        float4 q = rotation;
+        const float w = q.x;
+        const float x = q.y;
+        const float y = q.z;
+        const float z = q.w;
+
+        // TODO normalize this quaternion
+        glm::mat3 R = glm::mat3(
+            1.0f - 2.0f * (y*y + z*z), 2.0f*(x*y + z*w), 2*(x*z - y*w),
+            2.0f*(x*y - z*w), 1.0f-2.0f*(x*x + z*z), 2*(y*z+x*w),
+            2.0f*(x*z + y*w), 2*(y*z - x*w), 1.0f - 2.0f*(x*x + y*y)
+        );
+
+        glm::mat3 Sigma = R * scale_m * glm::transpose(scale_m) * glm::transpose(R);
+
+        cov3D[0 * N + i] = Sigma[0][0];
+        cov3D[1 * N + i] = Sigma[0][1];
+        cov3D[2 * N + i] = Sigma[0][2];
+        cov3D[3 * N + i] = Sigma[1][1];
+        cov3D[4 * N + i] = Sigma[1][2];
+        cov3D[5 * N + i] = Sigma[2][2];
+    }
+
     __device__ float3 computeCov2D(const float3& mean, const float* cov3D, const float* view_m, float f_x, float f_y)
     {
         // I might add here bigger fov, so gaussian tat has center near camera
@@ -385,9 +514,9 @@ namespace D_GS
 
         float det_inv = 1 / det;
 
-       inv_sigma.x = det_inv * c;
-       inv_sigma.y = -det_inv * b;
-       inv_sigma.z = det_inv * a;
+        inv_sigma.x = det_inv * c;
+        inv_sigma.y = -det_inv * b;
+        inv_sigma.z = det_inv * a;
     }
 
     __device__ float3 hom2Cart(const float4& p_hom)

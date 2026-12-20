@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace  CONSTANT{
+namespace CONSTANT{
     constexpr uint32_t WIDTH = 1920;
     constexpr uint32_t HEIGHT = 1080;
     constexpr float FOV = 90.0f;

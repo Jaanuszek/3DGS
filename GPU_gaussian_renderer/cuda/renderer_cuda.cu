@@ -65,8 +65,17 @@ namespace D_GS
 
             // This is temp array, needed to compute covariance matrix, that will eventually
             // ends in GaussianStatic structure
-            DevicePointer<Gaussians> temp_gaussians(this->gc);
+            DeviceBuffer<Gaussians> temp_gaussians(this->gc);
             temp_gaussians.upload(h_gaussians.data());
+
+            this->projMat = glm::perspective(
+                glm::radians(FOV),
+                ASPECT_RATIO,
+                NEAR,
+                FAR
+            );
+
+            gaussianSceneDirty = false;
         }
     }
 

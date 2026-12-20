@@ -16,17 +16,26 @@ namespace D_GS
     // Static Gaussian data that will not change each frame
     struct GaussianStatic
     {
-        float cov[6]; // 3d covariance that contains rotation and scale
-        float3 pos;
-        float opacity;
-        float col;
+        // 6 elements per gaussian
+        float *cov3D; // 3d covariance that contains rotation and scale
+        float3 *pos;
+        float *opacity;
+        float *col;
+
+        size_t count;
     };
 
     // Dynamic Gaussian data required to project it on the screen
     // It will change every frame (unless no movement is involved)
     struct GaussianProjected
     {
+        float3 *cov2D;
+        float3 *inv_sigma;
+        float2 *pix_mean;
+        float *depth;
+        uint32_t *tiles_touched; // needed here?
 
+        size_t count;
     };
 
     class GaussianRenderer
@@ -47,9 +56,11 @@ namespace D_GS
 
             size_t gc{}; // Gaussian count
 
-            DevicePointer<GaussianStatic> gaussians;
+            DeviceBuffer<GaussianStatic> gaussians;
 
             glm::mat4 projMat;
+
+            float focal_x, focal_y;
 
             // Image data stored in host memory
             // Ultimately, I want to have image data on GPU, to get rid of
