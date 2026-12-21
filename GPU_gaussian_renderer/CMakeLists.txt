@@ -78,6 +78,8 @@ target_sources(${DEVICE_LIB}
       cuda/cuda_check.cuh
       cuda/renderer_cuda.cuh
       cuda/device_pointer.cuh
+      cuda/gaussian_static.cuh
+      cuda/gaussian_projected.cuh
 )
 
 target_compile_options(${DEVICE_LIB} PRIVATE

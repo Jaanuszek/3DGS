@@ -1,29 +1,8 @@
+#include "cuda_check.cuh"
 #include "renderer_cuda.cuh"
+#include <glm/gtc/type_ptr.hpp>
 
 #include <iostream>
-#include <cstdint>
-#include <glm/detail/qualifier.hpp>
-#include <glm/ext/matrix_float4x4.hpp>
-#include <glm/gtc/type_ptr.hpp>
-#include <stdio.h>
-#include <random>
-#include <limits>
-
-#include "cpu_helpers.hpp"
-
-#include <curand_kernel.h>
-#include "helpers.cuh"
-#include "cuda_check.cuh"
-#include <cub/cub.cuh>
-
-#include "gaussian.cuh"
-#include "defines.hpp"
-#include "ppm.hpp"
-#include "renderer.hpp"
-#include "renderer.hpp"
-#include "gaussian.cuh"
-
-#include "nvtx3/nvtx3.hpp"
 
 namespace D_GS
 {
@@ -36,7 +15,7 @@ namespace D_GS
         constexpr float ASPECT_RATIO = static_cast<float>(CONSTANT::WIDTH) / static_cast<float>(CONSTANT::HEIGHT);
         constexpr float NEAR = 0.1f;
         constexpr float FAR = 100.0f;
-        constexpr float FOV = 60.0f;
+        constexpr float FOV = 120.0f;
 
         const glm::vec3 cameraPos = glm::vec3(0.0f ,0.0f, 5.0f);
         const glm::vec3 targetPos = glm::vec3(0.0f ,0.0f, 0.0f);
@@ -65,18 +44,160 @@ namespace D_GS
 
             // This is temp array, needed to compute covariance matrix, that will eventually
             // ends in GaussianStatic structure
-            DeviceBuffer<Gaussians> temp_gaussians(this->gc);
+            temp_gaussians.resize(this->gc);
             temp_gaussians.upload(h_gaussians.data());
 
-            this->projMat = glm::perspective(
-                glm::radians(FOV),
-                ASPECT_RATIO,
-                NEAR,
-                FAR
-            );
+            this->viewMat = glm::lookAt(cameraPos, targetPos, GLOBAL_UP);
 
+            this->focal_x = projMat[0][0] * CONSTANT::WIDTH * 0.5f;
+            this->focal_y = projMat[1][1] * CONSTANT::HEIGHT * 0.5f;
+
+            this->tpb = std::min(128, static_cast<int>(this->gc));
+            this->bpg = (this->gc + this->tpb - 1) / this->tpb;
+
+            this->d_gs_static.resize(this->gc);
+            this->d_gs_proj.resize(this->gc);
+            this->d_tiles_offset.resize(this->gc);
+
+            float* d_proj_mat_ptr = glm::value_ptr(this->projMat);
+            float* d_view_mat_ptr = glm::value_ptr(this->viewMat);
+            d_projMat.upload(d_proj_mat_ptr);
+            d_viewMat.upload(d_view_mat_ptr);
+
+            // TODO split this preprocess kernel, because it computes both static and projected (dynamic)
+            // gaussian data, so it's not suitable to be processed one per scene
+            // Because camera movement will not work.
+
+            //
+            // D_GS::preprocess<<<bpg, tpb>>>(
+            //     this->focal_x, this->focal_y, CONSTANT::HEIGHT, CONSTANT::WIDTH,
+            //     temp_gaussians.get(),
+            //     d_gs_static.view(), d_gs_proj.view(),
+            //     d_viewMat.get(), d_projMat.get(), gc
+            // );
+
+            cudaDeviceSynchronize();
+            // CUDA_KERNEL_CHECK();
             gaussianSceneDirty = false;
         }
+
+        tempCameraPos.x += 0.1f;
+        this->viewMat = glm::lookAt(tempCameraPos, targetPos, GLOBAL_UP);
+        d_viewMat.upload(glm::value_ptr(this->viewMat));
+
+        D_GS::preprocess<<<bpg, tpb>>>(
+            this->focal_x, this->focal_y, CONSTANT::HEIGHT, CONSTANT::WIDTH,
+            temp_gaussians.get(),
+            d_gs_static.view(), d_gs_proj.view(),
+            d_viewMat.get(), d_projMat.get(), gc
+        );
+
+        void *d_temp_storage = nullptr;
+        size_t temp_storage_bytes_IS = 0;
+        CUDA_CHECK(cub::DeviceScan::InclusiveSum(
+            nullptr, temp_storage_bytes_IS,
+            d_gs_proj.tiles_touched.get(), d_tiles_offset.get(), gc
+        ));
+
+        // second step allocate required memory
+        CUDA_CHECK(cudaMalloc(&d_temp_storage, temp_storage_bytes_IS));
+
+        // Finally run inlcusive prefix sum
+        CUDA_CHECK(cub::DeviceScan::InclusiveSum(
+            d_temp_storage, temp_storage_bytes_IS,
+            d_gs_proj.tiles_touched.get(), d_tiles_offset.get(), gc
+        ));
+
+        // Last element of inclusive prefix sum contains the number of tiles in total
+        // so lets copy only the last value
+        uint32_t total_tiles = 0;
+        CUDA_CHECK(cudaMemcpy(
+            &total_tiles,
+            &d_tiles_offset.get()[gc-1],
+            sizeof(uint32_t),
+            cudaMemcpyDeviceToHost
+        ));
+
+        d_keys_unsorted.resize(total_tiles);
+        d_keys_sorted.resize(total_tiles);
+        d_values_unsorted.resize(total_tiles);
+        d_values_sorted.resize(total_tiles);
+        d_tiles_range.resize(total_tiles);
+        // Get (unsorted) key-values arrays
+        D_GS::gaussToTile<<<this->bpg, this->tpb>>>(
+            CONSTANT::AABB_DIST,
+            d_gs_proj.view(),
+            d_tiles_offset.get(), d_keys_unsorted.get(),
+            d_values_unsorted.get(), gc
+        );
+
+        CUDA_KERNEL_CHECK();
+
+        // required size of Temp storege of radix sort
+        size_t temp_storage_bytes_RS = 0;
+        void *d_temp_storage_RS = nullptr;
+
+        int tile_count_msb_idx = H_GS::get_msb_index(CONSTANT::GRID_X_MAX * CONSTANT::GRID_Y_MAX);
+        tile_count_msb_idx += 1; // SortPairs expect values [beginBit, endBit) <--- !
+        int end_bit = 32 + tile_count_msb_idx;
+
+        CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+            nullptr, temp_storage_bytes_RS,
+            d_keys_unsorted.get(), d_keys_sorted.get(),
+            d_values_unsorted.get(), d_values_sorted.get(),
+            total_tiles, 0, end_bit
+        ));
+
+        CUDA_CHECK(cudaMalloc((void**)&d_temp_storage_RS, temp_storage_bytes_RS));
+
+        // Idea is, use exsting sort alrogithm from CUB
+        // check how it works, then I will implement radix sort by myself
+
+        CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+            d_temp_storage_RS, temp_storage_bytes_RS,
+            d_keys_unsorted.get(), d_keys_sorted.get(),
+            d_values_unsorted.get(), d_values_sorted.get(),
+            total_tiles, 0, end_bit
+        ));
+
+        // To synchronize asynchronous Cuda operations
+        CUDA_CHECK(cudaDeviceSynchronize());
+
+        int blocks_tiles_size = (total_tiles + this->tpb - 1) / this->tpb;
+
+        D_GS::identifyTileRanges<<<blocks_tiles_size, this->tpb>>>(d_keys_sorted.get(), d_tiles_range.get(), total_tiles);
+        CUDA_CHECK(cudaDeviceSynchronize());
+
+        int blocks_render = (CONSTANT::PIXEL_COUNT + this->tpb - 1) / this->tpb;
+
+        cudaEvent_t start1, stop1;
+        cudaEventCreate(&start1);
+        cudaEventCreate(&stop1);
+        cudaEventRecord(start1, 0);
+
+        int gridX = (CONSTANT::WIDTH + CONSTANT::TILE_X - 1) / CONSTANT::TILE_X;
+        int gridY = (CONSTANT::HEIGHT + CONSTANT::TILE_Y - 1) / CONSTANT::TILE_Y;
+        dim3 render_grid(gridX, gridY, 1);
+        dim3 render_block(CONSTANT::TILE_X, CONSTANT::TILE_Y, 1);
+        D_GS::render<<<render_grid, render_block>>>(
+            CONSTANT::WIDTH, CONSTANT::HEIGHT,
+            d_tiles_range.get(), d_gs_static.view(),
+            d_gs_proj.view(),
+            d_values_sorted.get(), d_image.get()
+        );
+        cudaEventRecord(stop1,0);
+        cudaEventSynchronize(stop1);
+
+        float milliseconds = 0;
+        cudaEventElapsedTime(&milliseconds, start1, stop1);
+        printf("Render Time: %f ms\n", milliseconds);
+        cudaEventDestroy(start1);
+        cudaEventDestroy(stop1);
+        CUDA_KERNEL_CHECK();
+
+        this->d_image.download(h_image.data());
+        CUDA_CHECK(cudaFree(d_temp_storage));
+        CUDA_CHECK(cudaFree(d_temp_storage_RS));
     }
 
     std::vector<Gaussian> GaussianRenderer::generateRandomGaussians()
@@ -89,7 +210,6 @@ namespace D_GS
         std::uniform_real_distribution<float> dist_z(-30.0f, -5.0f);
         std::uniform_real_distribution<float> dist_color(0.0f, 1.0f);
         std::uniform_real_distribution<float> dist_opacity(0.0f, 1.0f);
-
         std::vector<Gaussian> h_gaussians;
         h_gaussians.reserve(GAUSSIANS_COUNT);
 

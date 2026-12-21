@@ -66,7 +66,7 @@ bool initSDL()
 
 int main()
 {
-    std::shared_ptr<H_GS::Renderer> h_render = std::make_shared<H_GS::Renderer>();
+    D_GS::GaussianRenderer rend;
     if(!initSDL())
     {
         std::cerr << "initSDL Error!\n";
@@ -89,8 +89,10 @@ int main()
                     else if(event.key.scancode == SDL_SCANCODE_R)
                     {
                         SDL_Log("Rendering!\n");
-                        D_GS::renderPPM(h_render);
-                        SDL_UpdateTexture(texture, nullptr, h_render->getImage().data(), CONSTANT::WIDTH * sizeof(H_GS::pixel));
+                        // D_GS::renderPPM(h_render);
+                        rend.Render();
+
+                        SDL_UpdateTexture(texture, nullptr, rend.getImage().data(), CONSTANT::WIDTH * sizeof(H_GS::pixel));
                     }
                     break;
                 case SDL_EVENT_QUIT:

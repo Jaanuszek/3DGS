@@ -2,7 +2,8 @@
 
 #include "defines.hpp"
 #include "helpers.cuh"
-#include "renderer_cuda.cuh"
+#include "gaussian_static.cuh"
+#include "gaussian_projected.cuh"
 
 #include <glm/glm.hpp>
 #include <glm/ext/vector_float3.hpp>
@@ -64,8 +65,8 @@ namespace D_GS
         const float f_x, const float f_y,
         const uint32_t H, const uint32_t W,
         Gaussian* gaussians,
-        GaussianStatic *gaussianStatic,
-        GaussianProjected *gaussianProj,
+        GaussianStaticView gaussianStatic,
+        GaussianProjectedView gaussianProj,
         const float *viewMat,
         const float *projMat,
         const int gc);
@@ -81,6 +82,15 @@ namespace D_GS
         const int gc
     );
 
+    __global__ void gaussToTile(
+        const float dist,
+        GaussianProjectedView gs_projected,
+        const uint32_t* offsets,
+        uint64_t* keys_unsorted, // (uint32_t)TILE_ID | (uint32_t)DEPTH
+        uint32_t* values_unsorted, // idx
+        const int gc
+    );
+
     __global__ void identifyTileRanges(uint64_t* key_sorted, uint2* ranges, int keys_size);
 
     __global__ void render(
@@ -89,6 +99,15 @@ namespace D_GS
         const Gaussian* gaussians,
         const float2* pix_mean,
         const float3* inv_cov,
+        const uint32_t* values_sorted,
+        pixel* image
+    );
+
+    __global__ void render(
+        int W, int H,
+        const uint2* ranges,
+        GaussianStaticView gs_static,
+        GaussianProjectedView gs_proj,
         const uint32_t* values_sorted,
         pixel* image
     );
@@ -114,6 +133,13 @@ namespace D_GS
     // returning float3 cov2D because I dont need to save it anywhere in memory
     // It will be recalculated every frame anyway
     __device__ float3 computeCov2D(const float3& mean, const float* cov3D, const float* view_m, float f_x, float f_y);
+
+    __device__ float3 computeCov2D_CM(
+        const float3& mean,
+        const float* cov3D,
+        const float* view_m,
+        float f_x, float f_y,
+        size_t i, size_t N);
 
     __device__ void computeInvSigma(const float3& cov2D, float3& inv_sigma);
 
