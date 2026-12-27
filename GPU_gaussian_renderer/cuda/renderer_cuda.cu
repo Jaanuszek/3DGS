@@ -27,7 +27,7 @@ namespace D_GS
         h_image.resize(CONSTANT::PIXEL_COUNT);
     }
 
-    void GaussianRenderer::Render()
+    void GaussianRenderer::Render(Movement movement)
     {
         if(gaussianSceneDirty)
         {
@@ -81,10 +81,35 @@ namespace D_GS
             gaussianSceneDirty = false;
         }
 
-        tempCameraPos.x += 0.1f;
+        switch(movement)
+        {
+            case(Movement::UP):
+            {
+                tempCameraPos.y += 0.1f;
+                break;
+            }
+            case(Movement::DOWN):
+            {
+                tempCameraPos.y -= 0.1f;
+                break;
+            }
+            case(Movement::LEFT):
+            {
+                tempCameraPos.x -= 0.1f;
+                break;
+            }
+            case(Movement::RIGHT):
+            {
+                tempCameraPos.x += 0.1f;
+                break;
+            }
+            default:
+                break;
+        }
         this->viewMat = glm::lookAt(tempCameraPos, targetPos, GLOBAL_UP);
         d_viewMat.upload(glm::value_ptr(this->viewMat));
 
+        printf("===== preprocess\n");
         D_GS::preprocess<<<bpg, tpb>>>(
             this->focal_x, this->focal_y, CONSTANT::HEIGHT, CONSTANT::WIDTH,
             temp_gaussians.get(),
@@ -123,7 +148,9 @@ namespace D_GS
         d_values_unsorted.resize(total_tiles);
         d_values_sorted.resize(total_tiles);
         d_tiles_range.resize(total_tiles);
+        d_tiles_range.memset(0);
         // Get (unsorted) key-values arrays
+        printf("===== gaussToTile\n");
         D_GS::gaussToTile<<<this->bpg, this->tpb>>>(
             CONSTANT::AABB_DIST,
             d_gs_proj.view(),
@@ -165,6 +192,7 @@ namespace D_GS
 
         int blocks_tiles_size = (total_tiles + this->tpb - 1) / this->tpb;
 
+        printf("===== identifyTileRanges\n");
         D_GS::identifyTileRanges<<<blocks_tiles_size, this->tpb>>>(d_keys_sorted.get(), d_tiles_range.get(), total_tiles);
         CUDA_CHECK(cudaDeviceSynchronize());
 
@@ -179,12 +207,15 @@ namespace D_GS
         int gridY = (CONSTANT::HEIGHT + CONSTANT::TILE_Y - 1) / CONSTANT::TILE_Y;
         dim3 render_grid(gridX, gridY, 1);
         dim3 render_block(CONSTANT::TILE_X, CONSTANT::TILE_Y, 1);
+        printf("===== render before\n");
         D_GS::render<<<render_grid, render_block>>>(
             CONSTANT::WIDTH, CONSTANT::HEIGHT,
             d_tiles_range.get(), d_gs_static.view(),
             d_gs_proj.view(),
-            d_values_sorted.get(), d_image.get()
+            d_values_sorted.get(), d_image.get(),
+            total_tiles
         );
+        printf("===== render after\n");
         cudaEventRecord(stop1,0);
         cudaEventSynchronize(stop1);
 
@@ -203,7 +234,8 @@ namespace D_GS
     std::vector<Gaussian> GaussianRenderer::generateRandomGaussians()
     {
         std::random_device rd;
-        std::mt19937 gen(rd());
+        // std::mt19937 gen(rd());
+        std::mt19937 gen(12345);
 
         std::uniform_real_distribution<float> dist_x(-10.0f, 10.0f);
         std::uniform_real_distribution<float> dist_y(-10.0f, 10.0f);

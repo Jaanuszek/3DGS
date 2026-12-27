@@ -14,6 +14,7 @@
 
 #include "helpers.cuh"
 #include "cuda_check.cuh"
+#include "camera.hpp"
 
 #include "defines.hpp"
 #include "ppm.hpp"
@@ -46,7 +47,7 @@ namespace D_GS
         public:
             GaussianRenderer();
 
-            void Render();
+            void Render(Movement movement);
 
             const std::vector<D_GS::pixel> getImage() const { return h_image; }
 

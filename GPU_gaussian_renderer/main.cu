@@ -3,6 +3,7 @@
 
 #include "defines.hpp"
 
+#include "include/camera.hpp"
 #include "include/defines.hpp"
 
 #include <SDL3/SDL.h>
@@ -12,6 +13,7 @@
 #include "include/renderer.hpp"
 #include "renderer_cuda.cuh"
 #include "vendored/SDL/include/SDL3/SDL_render.h"
+#include "vendored/SDL/include/SDL3/SDL_scancode.h"
 
 namespace
 {
@@ -89,8 +91,31 @@ int main()
                     else if(event.key.scancode == SDL_SCANCODE_R)
                     {
                         SDL_Log("Rendering!\n");
-                        // D_GS::renderPPM(h_render);
-                        rend.Render();
+                        rend.Render(Movement::NONE);
+
+                        SDL_UpdateTexture(texture, nullptr, rend.getImage().data(), CONSTANT::WIDTH * sizeof(H_GS::pixel));
+                    }
+                    else if(event.key.scancode == SDL_SCANCODE_SPACE || event.key.scancode == SDL_SCANCODE_UP)
+                    {
+                        rend.Render(Movement::UP);
+
+                        SDL_UpdateTexture(texture, nullptr, rend.getImage().data(), CONSTANT::WIDTH * sizeof(H_GS::pixel));
+                    }
+                    else if(event.key.scancode == SDL_SCANCODE_LCTRL || event.key.scancode == SDL_SCANCODE_RCTRL || event.key.scancode == SDL_SCANCODE_DOWN)
+                    {
+                        rend.Render(Movement::DOWN);
+
+                        SDL_UpdateTexture(texture, nullptr, rend.getImage().data(), CONSTANT::WIDTH * sizeof(H_GS::pixel));
+                    }
+                    else if(event.key.scancode == SDL_SCANCODE_A || event.key.scancode == SDL_SCANCODE_LEFT)
+                    {
+                        rend.Render(Movement::LEFT);
+
+                        SDL_UpdateTexture(texture, nullptr, rend.getImage().data(), CONSTANT::WIDTH * sizeof(H_GS::pixel));
+                    }
+                    else if(event.key.scancode == SDL_SCANCODE_D || event.key.scancode == SDL_SCANCODE_RIGHT)
+                    {
+                        rend.Render(Movement::RIGHT);
 
                         SDL_UpdateTexture(texture, nullptr, rend.getImage().data(), CONSTANT::WIDTH * sizeof(H_GS::pixel));
                     }

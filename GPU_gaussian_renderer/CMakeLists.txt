@@ -50,6 +50,7 @@ target_sources(${HOST_LIB}
       include/defines.hpp
       include/renderer.hpp
       include/cpu_helpers.hpp
+      include/camera.hpp
 )
 
 # target_link_libraries(${HOST_LIB} PRIVATE SDL3::SDL3)

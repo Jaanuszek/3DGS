@@ -109,7 +109,7 @@ namespace D_GS
         GaussianStaticView gs_static,
         GaussianProjectedView gs_proj,
         const uint32_t* values_sorted,
-        pixel* image
+        pixel* image, uint32_t total_tiles
     );
 
     // Check if gaussian is visible by camera

@@ -43,7 +43,10 @@ class DeviceBuffer
         ~DeviceBuffer()
         {
             if(ptr)
+            {
+                printf("==== Destructor\n");
                 CUDA_CHECK(cudaFree(ptr));
+            }
         }
 
         T* get() const { return ptr; }
@@ -81,6 +84,11 @@ class DeviceBuffer
 
             DeviceBuffer<T> temp(count);
             *this = std::move(temp);
+        }
+
+        void memset(int value)
+        {
+            CUDA_CHECK(cudaMemset(this->ptr, value, bytes()));
         }
 
     private:

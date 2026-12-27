@@ -295,6 +295,7 @@ namespace D_GS
             return;
 
         uint32_t curr_key = key_sorted[idx] >> 32;
+        // assert(curr_key < keys_size);
         // first record will always be equal to 0
         if(idx == 0)
         {
@@ -421,7 +422,7 @@ namespace D_GS
         GaussianStaticView gs_static,
         GaussianProjectedView gs_proj,
         const uint32_t* values_sorted,
-        pixel* image
+        pixel* image, uint32_t total_tiles
     )
     {
         const int BLOCK_SIZE = CONSTANT::TILE_X * CONSTANT::TILE_Y;
@@ -462,8 +463,11 @@ namespace D_GS
         float T = 1.0f;
 
         // for each pixel iterate through every gaussian assigned to this tile
-        for(int g = range.x ; g < range.y; g++)
+        for(uint32_t g = range.x ; g < range.y; g++)
         {
+            if(g >= total_tiles)
+                assert(false);
+
             const uint32_t g_id = values_sorted[g];
             const float2 g_mean = gs_proj.pix_mean[g_id];
             const float3 g_inv_cov = gs_proj.inv_sigma[g_id];
