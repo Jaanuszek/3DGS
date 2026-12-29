@@ -47,7 +47,7 @@ namespace D_GS
         public:
             GaussianRenderer();
 
-            void Render(Movement movement);
+            void Render(Movement movement, float x_d, float y_d, double dTime);
 
             const std::vector<D_GS::pixel> getImage() const { return h_image; }
 
@@ -62,8 +62,6 @@ namespace D_GS
 
             GaussianStatic d_gs_static;
             GaussianProjected d_gs_proj;
-
-            glm::vec3 tempCameraPos = glm::vec3(0.0f, 0.0f, 5.0f);
 
             glm::mat4 projMat;
             glm::mat4 viewMat;

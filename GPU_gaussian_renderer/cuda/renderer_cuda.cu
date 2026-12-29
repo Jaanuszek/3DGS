@@ -1,8 +1,11 @@
 #include "cuda_check.cuh"
 #include "renderer_cuda.cuh"
+#include <glm/geometric.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <glm/trigonometric.hpp>
 #include <iostream>
+#include <ostream>
 
 namespace D_GS
 {
@@ -16,8 +19,17 @@ namespace D_GS
         constexpr float NEAR = 0.1f;
         constexpr float FAR = 100.0f;
         constexpr float FOV = 120.0f;
+        constexpr float cameraSpeed = 5.0f;
+        constexpr float camSensitivity = 0.1f;
 
-        const glm::vec3 cameraPos = glm::vec3(0.0f ,0.0f, 5.0f);
+        bool firstMouse = true;
+
+        float yaw = -90.0f;
+        float pitch = 0.0f;
+
+        glm::vec3 cameraPos = glm::vec3(0.0f ,0.0f, 5.0f);
+        glm::vec3 cameraFront = glm::vec3(0.0f, 0.0f, -1.0f);
+
         const glm::vec3 targetPos = glm::vec3(0.0f ,0.0f, 0.0f);
         const glm::vec3 GLOBAL_UP = glm::vec3(0.0f, 1.0f, 0.0f);
     }
@@ -27,7 +39,7 @@ namespace D_GS
         h_image.resize(CONSTANT::PIXEL_COUNT);
     }
 
-    void GaussianRenderer::Render(Movement movement)
+    void GaussianRenderer::Render(Movement movement, float x_d, float y_d, double dTime)
     {
         if(gaussianSceneDirty)
         {
@@ -81,35 +93,72 @@ namespace D_GS
             gaussianSceneDirty = false;
         }
 
+        // Mouse input
+        if(x_d != 0.0f || y_d != 0.0f)
+        {
+            if(firstMouse)
+            {
+                x_d = 0.0f;
+                y_d = 0.0f;
+                firstMouse = false;
+            }
+            else
+            {
+                yaw += x_d * camSensitivity;
+                pitch += -y_d * camSensitivity;
+
+                // Anti gimball lock
+                if(pitch > 89.0f)
+                    pitch = 89.0f;
+                if(pitch < -89.0f)
+                    pitch = -89.0f;
+
+                glm::vec3 dir;
+                dir.x = cos(glm::radians(yaw)) * cos(glm::radians(pitch));
+                dir.y = sin(glm::radians(pitch));
+                dir.z = sin(glm::radians(yaw)) * cos(glm::radians(pitch));
+                cameraFront = glm::normalize(dir);
+            }
+        }
+
         switch(movement)
         {
             case(Movement::UP):
             {
-                tempCameraPos.y += 0.1f;
+                cameraPos.y += 0.1f;
                 break;
             }
             case(Movement::DOWN):
             {
-                tempCameraPos.y -= 0.1f;
+                cameraPos.y -= 0.1f;
                 break;
             }
             case(Movement::LEFT):
             {
-                tempCameraPos.x -= 0.1f;
+                cameraPos -= glm::normalize(glm::cross(cameraFront, GLOBAL_UP)) * (float)dTime * cameraSpeed;
                 break;
             }
             case(Movement::RIGHT):
             {
-                tempCameraPos.x += 0.1f;
+                cameraPos += glm::normalize(glm::cross(cameraFront, GLOBAL_UP)) * (float)dTime * cameraSpeed;
+                break;
+            }
+            case(Movement::FORWARD):
+            {
+                cameraPos += cameraFront * (float)dTime * cameraSpeed;
+                break;
+            }
+            case(Movement::BACKWARD):
+            {
+                cameraPos -= cameraFront * (float)dTime * cameraSpeed;
                 break;
             }
             default:
                 break;
         }
-        this->viewMat = glm::lookAt(tempCameraPos, targetPos, GLOBAL_UP);
+        this->viewMat = glm::lookAt(cameraPos, cameraPos + cameraFront, GLOBAL_UP);
         d_viewMat.upload(glm::value_ptr(this->viewMat));
 
-        printf("===== preprocess\n");
         D_GS::preprocess<<<bpg, tpb>>>(
             this->focal_x, this->focal_y, CONSTANT::HEIGHT, CONSTANT::WIDTH,
             temp_gaussians.get(),
@@ -150,7 +199,6 @@ namespace D_GS
         d_tiles_range.resize(total_tiles);
         d_tiles_range.memset(0);
         // Get (unsorted) key-values arrays
-        printf("===== gaussToTile\n");
         D_GS::gaussToTile<<<this->bpg, this->tpb>>>(
             CONSTANT::AABB_DIST,
             d_gs_proj.view(),
@@ -192,7 +240,6 @@ namespace D_GS
 
         int blocks_tiles_size = (total_tiles + this->tpb - 1) / this->tpb;
 
-        printf("===== identifyTileRanges\n");
         D_GS::identifyTileRanges<<<blocks_tiles_size, this->tpb>>>(d_keys_sorted.get(), d_tiles_range.get(), total_tiles);
         CUDA_CHECK(cudaDeviceSynchronize());
 
@@ -207,7 +254,6 @@ namespace D_GS
         int gridY = (CONSTANT::HEIGHT + CONSTANT::TILE_Y - 1) / CONSTANT::TILE_Y;
         dim3 render_grid(gridX, gridY, 1);
         dim3 render_block(CONSTANT::TILE_X, CONSTANT::TILE_Y, 1);
-        printf("===== render before\n");
         D_GS::render<<<render_grid, render_block>>>(
             CONSTANT::WIDTH, CONSTANT::HEIGHT,
             d_tiles_range.get(), d_gs_static.view(),
@@ -215,13 +261,12 @@ namespace D_GS
             d_values_sorted.get(), d_image.get(),
             total_tiles
         );
-        printf("===== render after\n");
         cudaEventRecord(stop1,0);
         cudaEventSynchronize(stop1);
 
         float milliseconds = 0;
         cudaEventElapsedTime(&milliseconds, start1, stop1);
-        printf("Render Time: %f ms\n", milliseconds);
+        // printf("Render Time: %f ms\n", milliseconds);
         cudaEventDestroy(start1);
         cudaEventDestroy(stop1);
         CUDA_KERNEL_CHECK();
