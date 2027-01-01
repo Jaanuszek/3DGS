@@ -269,7 +269,7 @@ namespace D_GS
                 // I forgot if depth in my code is positive or not
                 // in case of issues, go back here! <--------------------
 
-                // key |= *((uint33_t*)&depth[idx]); // pointer reintepret float -> uint32_t
+                // key |= *((uint32_t*)&depth[idx]); // pointer reintepret float -> uint32_t
                 key |= __float_as_uint(local_depth); // cuda intrinsic
                 keys_unsorted[off] = key; // uncoalesced
                 values_unsorted[off] = idx; // uncoalesced
@@ -288,14 +288,17 @@ namespace D_GS
     // Tile_ID_21 = {3, 4}
     //
     // ranges contains values [begin, end)
-    __global__ void identifyTileRanges(uint64_t* key_sorted, uint2* ranges, int keys_size)
+    __global__ void identifyTileRanges(uint64_t* key_sorted, uint2* ranges, int keys_size, int total_tiles)
     {
         int idx = threadIdx.x + blockDim.x * blockIdx.x;
         if(idx >= keys_size)
             return;
 
         uint32_t curr_key = key_sorted[idx] >> 32;
-        // assert(curr_key < keys_size);
+        if(curr_key >= total_tiles)
+        {
+            return;
+        }
         // first record will always be equal to 0
         if(idx == 0)
         {
@@ -425,6 +428,8 @@ namespace D_GS
         pixel* image, uint32_t total_tiles
     )
     {
+        if(total_tiles == 0)
+            return;
         const int BLOCK_SIZE = CONSTANT::TILE_X * CONSTANT::TILE_Y;
 
         const int thread_x = blockDim.x * blockIdx.x + threadIdx.x;
@@ -453,6 +458,7 @@ namespace D_GS
         }
 
         int tile_idx = blockIdx.y * gridDim.x + blockIdx.x;
+        // assert(tile_idx > total_tiles);
         uint2 range = ranges[tile_idx];
 
         // how many gaussians are assigned to this tile

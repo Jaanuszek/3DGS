@@ -58,10 +58,6 @@ bool initSDL()
         SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Could not create window: %s\n", SDL_GetError());
         return false;
     }
-    // SDL_SetWindowRelativeMouseMode(window, true);
-    // SDL_WarpMouseInWindow(window,
-    //     static_cast<float>(CONSTANT::WIDTH) / 2,
-    //     static_cast<float>(CONSTANT::HEIGHT) / 2);
 
     renderer = SDL_CreateRenderer(window, NULL);
     if(renderer == nullptr)
@@ -138,7 +134,7 @@ int main()
                         static_cast<float>(CONSTANT::HEIGHT) / 2);
                     break;
                 case SDL_EVENT_KEY_DOWN:
-                    SDL_Log("Key pressed: %d\n", event.key.scancode);
+                    // SDL_Log("Key pressed: %d\n", event.key.scancode);
                     if(event.key.scancode == SDL_SCANCODE_ESCAPE)
                     {
                         done = true;

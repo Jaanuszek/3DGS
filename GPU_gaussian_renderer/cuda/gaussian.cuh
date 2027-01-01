@@ -91,7 +91,7 @@ namespace D_GS
         const int gc
     );
 
-    __global__ void identifyTileRanges(uint64_t* key_sorted, uint2* ranges, int keys_size);
+    __global__ void identifyTileRanges(uint64_t* key_sorted, uint2* ranges, int keys_size, int total_tiles);
 
     __global__ void render(
         int W, int H,

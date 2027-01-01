@@ -184,18 +184,30 @@ namespace D_GS
 
         // Last element of inclusive prefix sum contains the number of tiles in total
         // so lets copy only the last value
-        uint32_t total_tiles = 0;
+        uint32_t keys_size = 0;
+        uint32_t total_tiles = CONSTANT::GRID_X_MAX * CONSTANT::GRID_Y_MAX;
         CUDA_CHECK(cudaMemcpy(
-            &total_tiles,
+            &keys_size,
             &d_tiles_offset.get()[gc-1],
             sizeof(uint32_t),
             cudaMemcpyDeviceToHost
         ));
+        // if keys_szie is zero, that means there are no Gaussian-Tiles pairs
+        // that means no gaussian can be rendered.
+        // In that case, just render black screen.
+        if(keys_size == 0)
+        {
+            CUDA_CHECK(cudaFree(d_temp_storage));
+            d_image.memset(0);
+            d_image.download(h_image.data());
+            return;
+        }
 
-        d_keys_unsorted.resize(total_tiles);
-        d_keys_sorted.resize(total_tiles);
-        d_values_unsorted.resize(total_tiles);
-        d_values_sorted.resize(total_tiles);
+        d_keys_unsorted.resize(keys_size);
+        d_keys_sorted.resize(keys_size);
+        d_values_unsorted.resize(keys_size);
+        d_values_sorted.resize(keys_size);
+        // this is count of all existing tiles, not unique ones (not keys_size)
         d_tiles_range.resize(total_tiles);
         d_tiles_range.memset(0);
         // Get (unsorted) key-values arrays
@@ -220,7 +232,7 @@ namespace D_GS
             nullptr, temp_storage_bytes_RS,
             d_keys_unsorted.get(), d_keys_sorted.get(),
             d_values_unsorted.get(), d_values_sorted.get(),
-            total_tiles, 0, end_bit
+            keys_size, 0, end_bit
         ));
 
         CUDA_CHECK(cudaMalloc((void**)&d_temp_storage_RS, temp_storage_bytes_RS));
@@ -232,15 +244,18 @@ namespace D_GS
             d_temp_storage_RS, temp_storage_bytes_RS,
             d_keys_unsorted.get(), d_keys_sorted.get(),
             d_values_unsorted.get(), d_values_sorted.get(),
-            total_tiles, 0, end_bit
+            keys_size, 0, end_bit
         ));
 
         // To synchronize asynchronous Cuda operations
         CUDA_CHECK(cudaDeviceSynchronize());
 
-        int blocks_tiles_size = (total_tiles + this->tpb - 1) / this->tpb;
+        int blocks_tiles_size = max(1, (keys_size + this->tpb - 1) / this->tpb);
 
-        D_GS::identifyTileRanges<<<blocks_tiles_size, this->tpb>>>(d_keys_sorted.get(), d_tiles_range.get(), total_tiles);
+        D_GS::identifyTileRanges<<<blocks_tiles_size, this->tpb>>>(
+            d_keys_sorted.get(), d_tiles_range.get(),
+            keys_size, total_tiles
+        );
         CUDA_CHECK(cudaDeviceSynchronize());
 
         int blocks_render = (CONSTANT::PIXEL_COUNT + this->tpb - 1) / this->tpb;
@@ -259,7 +274,7 @@ namespace D_GS
             d_tiles_range.get(), d_gs_static.view(),
             d_gs_proj.view(),
             d_values_sorted.get(), d_image.get(),
-            total_tiles
+            keys_size
         );
         cudaEventRecord(stop1,0);
         cudaEventSynchronize(stop1);
@@ -455,9 +470,10 @@ namespace D_GS
 
         // Last element of inclusive prefix sum contains the number of tiles in total
         // so lets copy only the last value
-        uint32_t total_tiles = 0;
+        uint32_t keys_size = 0;
+        uint32_t total_tiles = CONSTANT::GRID_X_MAX * CONSTANT::GRID_Y_MAX;
         CUDA_CHECK(cudaMemcpy(
-            &total_tiles,
+            &keys_size,
             &d_tiles_offset[gc-1],
             sizeof(uint32_t),
             cudaMemcpyDeviceToHost
@@ -465,11 +481,11 @@ namespace D_GS
 
         nvtx3::range_handle h2 = nvtx3::start_range("Second CudaMalloc batch", nvtx3::rgb{0,255,0});
 
-        CUDA_CHECK(cudaMalloc((void**)&d_keys_unsorted, total_tiles * sizeof(uint64_t)));
-        CUDA_CHECK(cudaMalloc((void**)&d_keys_sorted, total_tiles * sizeof(uint64_t)));
-        CUDA_CHECK(cudaMalloc((void**)&d_values_unsorted, total_tiles * sizeof(uint32_t)));
-        CUDA_CHECK(cudaMalloc((void**)&d_values_sorted, total_tiles * sizeof(uint32_t)));
-        CUDA_CHECK(cudaMalloc((void**)&d_tiles_range, total_tiles * sizeof(uint2)));
+        CUDA_CHECK(cudaMalloc((void**)&d_keys_unsorted, keys_size * sizeof(uint64_t)));
+        CUDA_CHECK(cudaMalloc((void**)&d_keys_sorted, keys_size * sizeof(uint64_t)));
+        CUDA_CHECK(cudaMalloc((void**)&d_values_unsorted, keys_size * sizeof(uint32_t)));
+        CUDA_CHECK(cudaMalloc((void**)&d_values_sorted, keys_size * sizeof(uint32_t)));
+        CUDA_CHECK(cudaMalloc((void**)&d_tiles_range, keys_size * sizeof(uint2)));
 
         nvtx3::end_range(h2);
 
@@ -495,7 +511,7 @@ namespace D_GS
             nullptr, temp_storage_bytes_RS,
             d_keys_unsorted, d_keys_sorted,
             d_values_unsorted, d_values_sorted,
-            total_tiles, 0, end_bit
+            keys_size, 0, end_bit
         ));
 
         CUDA_CHECK(cudaMalloc((void**)&d_temp_storage_RS, temp_storage_bytes_RS));
@@ -507,16 +523,16 @@ namespace D_GS
             d_temp_storage_RS, temp_storage_bytes_RS,
             d_keys_unsorted, d_keys_sorted,
             d_values_unsorted, d_values_sorted,
-            total_tiles, 0, end_bit
+            keys_size, 0, end_bit
         ));
 
         // To synchronize asynchronous Cuda operations
         CUDA_CHECK(cudaDeviceSynchronize());
         CUDA_CHECK(cudaFree(d_temp_storage));
 
-        int blocks_tiles_size = (total_tiles + threads - 1) / threads;
+        int blocks_tiles_size = (keys_size + threads - 1) / threads;
 
-        D_GS::identifyTileRanges<<<blocks_tiles_size, threads>>>(d_keys_sorted, d_tiles_range, total_tiles);
+        D_GS::identifyTileRanges<<<blocks_tiles_size, threads>>>(d_keys_sorted, d_tiles_range, keys_size, total_tiles);
         CUDA_CHECK(cudaDeviceSynchronize());
 
         int blocks_render = (ele_num + threads - 1) / threads;
